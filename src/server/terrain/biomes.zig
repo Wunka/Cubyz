@@ -217,38 +217,40 @@ pub const Biome = struct { // MARK: Biome
 		}
 	};
 
-	climate: ClimateProperties,
-	isCave: bool,
-	radius: f32,
-	radiusVariation: f32,
-	minHeight: i32,
-	maxHeight: i32,
-	minHeightLimit: i32,
-	maxHeightLimit: i32,
-	smoothBeaches: bool,
-	interpolation: Interpolation,
-	interpolationWeight: f32,
-	roughness: f32,
-	hills: f32,
-	mountains: f32,
-	keepOriginalTerrain: f32,
-	caveSmoothness: f32,
-	caveNoiseStrength: f32,
-	caveRadiusFactor: f32,
-	crystals: u32,
+	climate: ClimateProperties = undefined,
+	isCave: bool = false,
+	radius: f32 = 256,
+	minRadius: f32 = 256,
+	maxRadius: f32 = 256,
+	radiusVariation: f32 = undefined,
+	minHeight: i32 = std.math.minInt(i32),
+	maxHeight: i32 = std.math.maxInt(i32),
+	minHeightLimit: i32 = std.math.minInt(i32),
+	maxHeightLimit: i32 = std.math.maxInt(i32),
+	smoothBeaches: bool = false,
+	interpolation: Interpolation = .square,
+	interpolationWeight: f32 = 1,
+	roughness: f32 = 0,
+	hills: f32 = 0,
+	mountains: f32 = 0,
+	keepOriginalTerrain: f32 = 0,
+	caveSmoothness: f32 = 4.0,
+	caveNoiseStrength: f32 = 8,
+	caveRadiusFactor: f32 = 1,
+	crystals: u32 = 0,
 	/// How much of the surface structure should be eroded depending on the slope.
-	soilCreep: f32,
-	stoneBlock: main.blocks.Block,
-	fogLower: f32,
-	fogHigher: f32,
-	fogDensity: f32,
-	fogColor: Vec3f,
-	skyColor: Vec3f,
-	id: []const u8,
-	paletteId: u32,
+	soilCreep: f32 = 0.5,
+	stoneBlock: main.blocks.Block = undefined,
+	fogLower: f32 = 100,
+	fogHigher: f32 = 1000,
+	fogDensity: f32 = 1,
+	fogColor: Vec3f = undefined,
+	skyColor: Vec3f = .{0.46, 0.7, 1.0},
+	id: []const u8 = undefined,
+	paletteId: u32 = undefined,
 	structure: BlockStructure = undefined,
 	/// Whether the starting point of a river can be in this biome. If false rivers will be able to flow through this biome anyways.
-	supportsRivers: bool, // TODO: Reimplement rivers.
+	supportsRivers: bool = false, // TODO: Reimplement rivers.
 	/// The first members in this array will get prioritized.
 	vegetationModels: []SimpleStructureModel = &.{},
 	maxSdfExtend: vec.Boxi = .{.min = @splat(0), .max = @splat(0)},
@@ -256,59 +258,37 @@ pub const Biome = struct { // MARK: Biome
 	stripes: []Stripe = &.{},
 	subBiomes: main.utils.AliasTable(SubBiomeData) = .{.items = &.{}, .aliasData = &.{}},
 	transitionBiomes: []TransitionBiome = &.{},
-	maxSubBiomeCount: f32,
+	maxSubBiomeCount: f32 = std.math.floatMax(f32),
 	subBiomeTotalChance: f32 = 0,
-	preferredMusic: []const u8, // TODO: Support multiple possibilities that are chosen based on time and danger.
-	baseMood: Mood,
-	isValidPlayerSpawn: bool,
-	chance: f32,
-	tags: []const Tag,
-	liquidBlock: main.blocks.Block,
+	preferredMusic: []const u8 = "cubyz:totaldemented/cubyz", // TODO: Support multiple possibilities that are chosen based on time and danger.
+	baseMood: Mood = undefined,
+	isValidPlayerSpawn: bool = false,
+	chance: f32 = 0,
+	tags: []const Tag = undefined,
+	liquidBlock: main.blocks.Block = undefined,
 
 	pub fn init(self: *Biome, id: []const u8, paletteId: u32, zon: ZonElement) void {
+		zon.updateValue(main.worldArena, self) catch {};
 		const minRadius = zon.get(f32, "radius") orelse zon.get(f32, "minRadius") orelse 256;
 		const maxRadius = zon.get(f32, "maxRadius") orelse minRadius;
-		const isCave = zon.get(bool, "isCave") orelse false;
-		self.* = Biome{
-			.id = main.worldArena.dupe(u8, id),
-			.paletteId = paletteId,
-			.climate = ClimateProperties.fromZon(zon.getChild("climate"), true),
-			.isCave = isCave,
-			.radius = (maxRadius + minRadius)/2,
-			.radiusVariation = (maxRadius - minRadius)/2,
-			.stoneBlock = blocks.parseBlock(zon.get([]const u8, "stoneBlock") orelse "cubyz:slate/smooth"),
-			.fogColor = u32ToVec3(zon.get(u32, "fogColor") orelse 0xffbfe2ff),
-			.skyColor = blk: {
-				break :blk u32ToVec3(zon.get(u32, "skyColor") orelse break :blk .{0.46, 0.7, 1.0});
-			},
-			.fogDensity = (zon.get(f32, "fogDensity") orelse 1.0)/15.0/128.0,
-			.fogLower = zon.get(f32, "fogLower") orelse 100.0,
-			.fogHigher = zon.get(f32, "fogHigher") orelse 1000.0,
-			.roughness = zon.get(f32, "roughness") orelse 0,
-			.hills = zon.get(f32, "hills") orelse 0,
-			.mountains = zon.get(f32, "mountains") orelse 0,
-			.keepOriginalTerrain = zon.get(f32, "keepOriginalTerrain") orelse 0,
-			.interpolation = std.meta.stringToEnum(Interpolation, zon.get([]const u8, "interpolation") orelse "square") orelse .square,
-			.interpolationWeight = @max(zon.get(f32, "interpolationWeight") orelse 1, std.math.floatMin(f32)),
-			.caveSmoothness = std.math.clamp(zon.get(f32, "caveSmoothness") orelse 4.0, 0.00001, 4.0),
-			.caveNoiseStrength = zon.get(f32, "caveNoiseStrength") orelse 8,
-			.caveRadiusFactor = @max(-2, @min(2, zon.get(f32, "caveRadiusFactor") orelse 1)),
-			.crystals = zon.get(u32, "crystals") orelse 0,
-			.soilCreep = zon.get(f32, "soilCreep") orelse 0.5,
-			.minHeight = zon.get(i32, "minHeight") orelse std.math.minInt(i32),
-			.maxHeight = zon.get(i32, "maxHeight") orelse std.math.maxInt(i32),
-			.minHeightLimit = zon.get(i32, "minHeightLimit") orelse std.math.minInt(i32),
-			.maxHeightLimit = zon.get(i32, "maxHeightLimit") orelse std.math.maxInt(i32),
-			.smoothBeaches = zon.get(bool, "smoothBeaches") orelse false,
-			.supportsRivers = zon.get(bool, "rivers") orelse false,
-			.preferredMusic = main.worldArena.dupe(u8, zon.get([]const u8, "music") orelse "cubyz:totaldemented/cubyz"),
-			.baseMood = Mood.loadFromZon(zon.getChild("baseMood"), .{.isCave = isCave}),
-			.isValidPlayerSpawn = zon.get(bool, "validPlayerSpawn") orelse false,
-			.chance = zon.get(f32, "chance") orelse if (zon == .null) 0 else 1,
-			.maxSubBiomeCount = zon.get(f32, "maxSubBiomeCount") orelse std.math.floatMax(f32),
-			.tags = Tag.loadTagsFromZon(main.worldArena, zon.getChild("tags")),
-			.liquidBlock = blocks.parseBlock(zon.get([]const u8, "liquidBlock") orelse "cubyz:water"),
+		self.id = main.worldArena.dupe(u8, id);
+		self.paletteId = paletteId;
+		self.climate = ClimateProperties.fromZon(zon.getChild("climate"), true);
+		self.radius = (maxRadius + minRadius)/2;
+		self.radiusVariation = (maxRadius - minRadius)/2;
+		self.stoneBlock = blocks.parseBlock(zon.get([]const u8, "stoneBlock") orelse "cubyz:slate/smooth");
+		self.fogColor = u32ToVec3(zon.get(u32, "fogColor") orelse 0xffbfe2ff);
+		self.skyColor = blk: {
+			break :blk u32ToVec3(zon.get(u32, "skyColor") orelse break :blk self.skyColor);
 		};
+		self.fogDensity = self.fogDensity/15.0/128.0;
+		self.interpolationWeight = @max(self.interpolationWeight, std.math.floatMin(f32));
+		self.caveSmoothness = std.math.clamp(self.caveSmoothness, 0.00001, 4.0);
+		self.caveRadiusFactor = @max(-2, @min(2, self.caveRadiusFactor));
+		self.baseMood = Mood.loadFromZon(zon.getChild("baseMood"), .{.isCave = self.isCave});
+		self.chance = zon.get(f32, "chance") orelse if (zon == .null) 0 else 1;
+		self.tags = Tag.loadTagsFromZon(main.worldArena, zon.getChild("tags"));
+		self.liquidBlock = blocks.parseBlock(zon.get([]const u8, "liquidBlock") orelse "cubyz:water");
 		if (self.isCave) {
 			for (self.tags) |tag| {
 				if (std.mem.endsWith(u8, tag.getName(), "_layer")) break;
