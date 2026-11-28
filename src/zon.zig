@@ -15,6 +15,120 @@ pub const ZonElement = union(enum) { // MARK: ZonElement
 	array: *ListManaged(ZonElement),
 	object: *std.StringHashMap(ZonElement),
 
+	pub fn updateValueInner(self: *const ZonElement, allocator: NeverFailingAllocator, value: anytype, comptime hasDefaults: bool) error{ Unsupported, MissingField }!void {
+		const ptrTypeInfo = @typeInfo(@TypeOf(value));
+		if (ptrTypeInfo != .pointer) @compileError("updateValue can only update pointers");
+
+		const T = ptrTypeInfo.pointer.child;
+		const typeInfo = @typeInfo(T);
+		if (typeInfo != .@"struct") @compileError("updateValue for now only supports pointers on structs");
+
+		inline for (typeInfo.@"struct".field_names, typeInfo.@"struct".field_types, typeInfo.@"struct".field_attrs) |fieldName, fieldType, fieldAttr| {
+			if (fieldAttr.@"comptime") continue;
+			const defaultValue = fieldAttr.defaultValue(fieldType);
+			switch (@typeInfo(fieldType)) {
+				inline .bool, .int, .float, .@"enum", .vector => {
+					@field(value, fieldName) = self.get(fieldType, fieldName) orelse (defaultValue orelse {
+						if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+						return error.MissingField;
+					});
+				},
+				.array => |Array| {
+					const arrTypeInfo = @typeInfo(Array);
+					const child = self.getChild(fieldName);
+					if (child != .array) {
+						@field(value, fieldName) = defaultValue orelse {
+							if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+							return error.MissingField;
+						};
+					}
+
+					for (0..arrTypeInfo.array.len) |i| {
+						const replacment: ?arrTypeInfo.array.child = if (defaultValue) defaultValue.?[i] else null;
+						if (i >= child.array.items.len) {
+							@field(value, fieldName)[i] = replacment orelse {
+								if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+								return error.MissingField;
+							};
+						}
+						@field(value, fieldName)[i] = child.array.items[i].as(T) orelse (replacment orelse {
+							if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+							return error.MissingField;
+						});
+					}
+				},
+				.pointer => |ptr| {
+					if (ptr.child != u8 or ptr.size != .slice) {
+						if (defaultValue == null) {
+							if (hasDefaults) {
+								return error.Unsupported;
+							} else {
+								@compileError(
+									\\Unsupported type '
+								++ @typeName(fieldType) ++
+									\\' of field: '
+								++ fieldName ++
+									\\' with no default value to assign to.'
+								);
+							}
+						}
+						@field(value, fieldName) = defaultValue.?;
+					} else {
+						const stringOrNull = self.get(fieldType, fieldName);
+						if (stringOrNull) |string| {
+							@field(value, fieldName) = allocator.dupe(ptr.child, string);
+						} else {
+							@field(value, fieldName) = defaultValue orelse {
+								if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+								return error.MissingField;
+							};
+						}
+					}
+				},
+				.@"struct" => {
+					const child = self.getChild(fieldName);
+					if (child != .object) {
+						@field(value, fieldName) = defaultValue orelse {
+							if (!hasDefaults) std.log.warn("MissingField: {s}", .{fieldName});
+							return error.MissingField;
+						};
+					}
+					updateValueInner(&child, allocator, &@field(value, fieldName), defaultValue != null or hasDefaults) catch |err| {
+						if (defaultValue) |default| {
+							@field(value, fieldName) = default;
+						} else {
+							return err;
+						}
+					};
+				},
+
+				else => {
+					if (defaultValue == null) {
+						if (hasDefaults) {
+							return error.Unsupported;
+						} else {
+							@compileError(
+								\\Unsupported type '
+							++ @typeName(fieldType) ++
+								\\' of field: '
+							++ fieldName ++
+								\\' with no default value to assign to.'
+							);
+						}
+					}
+					@field(value, fieldName) = defaultValue.?;
+				},
+			}
+		}
+	}
+
+	pub fn updateValue(self: *const ZonElement, allocator: NeverFailingAllocator, value: anytype) error{MissingField}!void {
+		self.updateValueInner(allocator, value, false) catch |err| switch (err) {
+			error.Unsupported => unreachable,
+			error.MissingField => return error.MissingField,
+		};
+	}
+
 	pub fn initObject(allocator: NeverFailingAllocator) ZonElement {
 		const map = allocator.create(std.StringHashMap(ZonElement));
 		map.* = .init(allocator.allocator);
