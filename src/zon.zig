@@ -122,6 +122,10 @@ pub const ZonElement = union(enum) { // MARK: ZonElement
 		}
 	}
 
+	/// updates through the ZonElements the value/s of the parameter.
+	/// For structs it goes recursivly through all fields and tries to use updateFrom on them to.
+	/// For values where fields are missing in the zon, the default field value is used, if that doesn't exist the MissingField error is returned.
+	/// For structs error.MissingField is backtracked until a default value can be found. if none can be found the MissingField error is returned to the caller
 	pub fn updateValue(self: *const ZonElement, allocator: NeverFailingAllocator, value: anytype) error{MissingField}!void {
 		self.updateValueInner(allocator, value, false) catch |err| switch (err) {
 			error.Unsupported => unreachable,
