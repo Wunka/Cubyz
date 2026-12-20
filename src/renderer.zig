@@ -1252,8 +1252,28 @@ pub const mesh_selection = struct { // MARK: mesh_selection
 	var selectionNormal: Vec3f = undefined;
 	var lastPos: Vec3d = undefined;
 	var lastDir: Vec3f = undefined;
-	pub fn select(pos: Vec3d, _dir: Vec3f, item: main.items.Item) void {
-		lastPos = pos;
+
+	pub const Selection = struct {
+		blockPos: Vec3i,
+		min: Vec3f,
+		max: Vec3f,
+		normal: Vec3f,
+		posBeforeBlock: Vec3i,
+		neighborOfSelection: chunk.Neighbor,
+
+		fn copyWithNewBlockPos(self: Selection, newBlockPos: Vec3i) Selection {
+			return .{
+				.blockPos = newBlockPos,
+				.min = self.min,
+				.max = self.max,
+				.normal = self.normal,
+				.posBeforeBlock = self.posBeforeBlock,
+				.neighborOfSelection = self.neighborOfSelection,
+			};
+		}
+	};
+
+	pub fn select(pos: Vec3d, _dir: Vec3f, item: main.items.Item) ?Selection {
 		const dir: Vec3d = @floatCast(_dir);
 		lastDir = _dir;
 
